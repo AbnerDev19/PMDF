@@ -1,0 +1,97 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function sameUser(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function hasAccess(uid) {
+      return sameUser(uid)
+        && get(/databases/$(database)/documents/access/$(uid)).data.enabled == true;
+    }
+
+    function subjectIsActive(uid, subjectId) {
+      return getAfter(/databases/$(database)/documents/users/$(uid)/subjects/$(subjectId)).data.deleting == false;
+    }
+
+    function validSubject() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['name', 'groupName', 'colorIndex', 'position', 'createdAt', 'updatedAt', 'deleting'])
+        && d.keys().hasOnly(['name', 'groupName', 'colorIndex', 'position', 'createdAt', 'updatedAt', 'deleting'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+        && d.groupName is string && d.groupName.size() > 0 && d.groupName.size() <= 80
+        && d.colorIndex is int && d.colorIndex >= 0 && d.colorIndex <= 5
+        && d.position is int && d.position >= 0 && d.position <= 100000
+        && d.deleting is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp && d.updatedAt == request.time;
+    }
+
+    function validTopic() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['subjectId', 'title', 'notes', 'completed', 'review', 'completedAt', 'createdAt', 'updatedAt', 'position'])
+        && d.keys().hasOnly(['subjectId', 'title', 'notes', 'completed', 'review', 'completedAt', 'createdAt', 'updatedAt', 'position'])
+        && d.subjectId is string && d.subjectId.size() > 0 && d.subjectId.size() <= 180
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 180
+        && d.notes is string && d.notes.size() <= 2000
+        && d.completed is bool && d.review is bool
+        && ((!d.completed && d.completedAt == null) || (d.completed && d.completedAt is timestamp))
+        && d.position is int && d.position >= 0 && d.position <= 100000
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp && d.updatedAt == request.time;
+    }
+
+    // Provision this document through an administrator connection or console.
+    // Signing in never grants permission to add oneself to this collection.
+    match /access/{uid} {
+      allow get: if sameUser(uid);
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{uid} {
+      match /subjects/{subjectId} {
+        allow read: if hasAccess(uid);
+        allow create: if hasAccess(uid) && validSubject()
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.deleting == false;
+        allow update: if hasAccess(uid) && validSubject()
+          && request.resource.data.createdAt == resource.data.createdAt
+          && (!resource.data.deleting || request.resource.data.deleting);
+        allow delete: if hasAccess(uid) && resource.data.deleting == true;
+      }
+
+      match /topics/{topicId} {
+        allow read: if hasAccess(uid);
+        allow create: if hasAccess(uid) && validTopic()
+          && request.resource.data.createdAt == request.time
+          && (!request.resource.data.completed || request.resource.data.completedAt == request.time)
+          && subjectIsActive(uid, request.resource.data.subjectId);
+        allow update: if hasAccess(uid) && validTopic()
+          && request.resource.data.createdAt == resource.data.createdAt
+          && (!request.resource.data.completed
+            || (resource.data.completed && request.resource.data.completedAt == resource.data.completedAt)
+            || (!resource.data.completed && request.resource.data.completedAt == request.time))
+          && subjectIsActive(uid, resource.data.subjectId)
+          && subjectIsActive(uid, request.resource.data.subjectId);
+        allow delete: if hasAccess(uid);
+      }
+
+      match /settings/plan {
+        allow get: if hasAccess(uid);
+        allow create: if hasAccess(uid)
+          && request.resource.data.keys().hasAll(['initializedAt', 'seedVersion'])
+          && request.resource.data.keys().hasOnly(['initializedAt', 'seedVersion'])
+          && request.resource.data.initializedAt is timestamp
+          && request.resource.data.initializedAt == request.time
+          && request.resource.data.seedVersion is string
+          && request.resource.data.seedVersion.size() > 0
+          && request.resource.data.seedVersion.size() <= 80;
+        allow list, update, delete: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

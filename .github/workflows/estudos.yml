@@ -1,0 +1,79 @@
+name: Estudos PMDF
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'estudos/**'
+      - '.github/workflows/estudos.yml'
+  pull_request:
+    paths:
+      - 'estudos/**'
+      - '.github/workflows/estudos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: estudos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Compilar e verificar regras
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: estudos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: estudos/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:rules
+
+  deploy-firestore-rules:
+    name: Publicar regras do Firestore
+    needs: verify
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      vars.FIREBASE_DEPLOY_ENABLED == 'true' &&
+      vars.FIREBASE_PROJECT_ID != '' &&
+      vars.FIREBASE_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      vars.FIREBASE_SERVICE_ACCOUNT_EMAIL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: estudos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: estudos/package-lock.json
+      - run: npm ci
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.FIREBASE_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_SERVICE_ACCOUNT_EMAIL }}
+          project_id: ${{ vars.FIREBASE_PROJECT_ID }}
+      - name: Publicar somente as regras
+        env:
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: npx --no-install firebase deploy --only firestore:rules --project "$FIREBASE_PROJECT_ID" --non-interactive
