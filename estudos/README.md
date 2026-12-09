@@ -16,7 +16,7 @@ Este aplicativo fica na pasta **`estudos/`** do repositório **`AbnerDev19/PMDF`
 
 ## Rodar o código
 
-Requisitos: uma versão atualizada do Node.js 22.x. O projeto usa essa série na Vercel e no GitHub Actions. Os testes das regras precisam de Java 21.
+Requisitos: uma versão atualizada do Node.js 24.x (24.12.0 ou superior). O projeto usa essa série na Vercel e no GitHub Actions. Os testes das regras precisam de Java 21.
 
 ```sh
 cd estudos
@@ -73,7 +73,7 @@ Crie um projeto Vercel para o aplicativo de estudos e importe **AbnerDev19/PMDF*
 | --- | --- |
 | Root Directory | `estudos` |
 | Framework Preset | `Vite` |
-| Node.js Version | `22.x` |
+| Node.js Version | `24.x` |
 | Install Command | `npm ci` |
 | Build Command | `npm run build` |
 | Output Directory | `dist` |
